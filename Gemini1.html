@@ -1,0 +1,675 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  BrainCircuit, UserX, Database, Filter, Target, BarChart3, 
+  CheckCircle2, Video, Bot, FileText, Trello, Zap, 
+  MessageSquare, Search, AlertTriangle, PieChart, 
+  Scale, ShieldCheck, Cable, UserCheck, ArrowRight, ArrowDown, LayoutDashboard,
+  Mic, Send, Loader2, Lock, FileWarning, ChevronRight, Menu, X
+} from 'lucide-react';
+
+// --- GEMINI API HELPER WITH EXPONENTIAL BACKOFF ---
+const callGeminiAPI = async (prompt, history) => {
+  const apiKey = ""; // In the Canvas environment, this is injected automatically
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+  
+  const systemInstruction = `You are an expert AI co-pilot helping Hardik Mehta present his Master's thesis to Allianz Technology executives. 
+  Thesis Topic: Making AI Operational in Allianz Technology's Project Management Workflows.
+  Key Concepts:
+  - Contextual Implementation Gap: The disconnect between academic AI feasibility (complex math/estimation) and enterprise reality (data silos, trust, daily friction).
+  - SLR Findings: Literature focuses on Planning & Monitoring.
+  - Top 5 Priorities (from Allianz survey): 1. Meeting Minutes (UC14), 2. AI PM Assistant/RAG (UC02), 3. Automating Status Reports (UC12), 4. Routine Workflows (UC07), 5. Timeline Forecasting (UC04).
+  - Roadmap: Wave 1 (Months 1-3) focuses on low-data dependency quick wins (UC14, UC12, UC07). Wave 2 (Months 4-9) focuses on data-intensive predictive tools (UC02, UC04) requiring Wave 1 governance.
+  - Enablers: Data Governance, API Integration over Isolation, Human-in-the-Loop is mandatory.
+  Answer the audience's questions concisely, professionally, and confidently based on this context. Keep answers to 2-3 short sentences.`;
+
+  const payload = {
+    contents: [
+      ...history.map(msg => ({ role: msg.role === 'user' ? 'user' : 'model', parts: [{ text: msg.text }] })),
+      { role: "user", parts: [{ text: prompt }] }
+    ],
+    systemInstruction: { parts: [{ text: systemInstruction }] }
+  };
+
+  const maxRetries = 5;
+  const baseDelay = 1000;
+
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      
+      if (!response.ok) {
+        if (response.status === 429) throw new Error("Rate limited");
+        throw new Error(`API Error: ${response.status}`);
+      }
+      
+      const data = await response.json();
+      return data.candidates?.[0]?.content?.parts?.[0]?.text || "No response generated.";
+    } catch (error) {
+      if (attempt === maxRetries - 1) throw error;
+      const delay = baseDelay * Math.pow(2, attempt);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+  }
+};
+
+export default function App() {
+  const [currentSlide, setCurrentSlide] = useState(0);
+  const [sidebarTab, setSidebarTab] = useState('script'); // 'script' or 'qa'
+  const [isPanelOpen, setIsPanelOpen] = useState(true); // Control sidebar visibility
+  
+  // Q&A State
+  const [qaInput, setQaInput] = useState('');
+  const [qaHistory, setQaHistory] = useState([
+    { role: 'model', text: "Hi Hardik! I'm your presentation co-pilot. If the audience asks a tough question about your thesis data, the SLR findings, or the roadmap, type it here and I'll suggest an answer." }
+  ]);
+  const [isTyping, setIsTyping] = useState(false);
+  const chatEndRef = useRef(null);
+
+  // Keyboard navigation
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      // Don't navigate slides if typing in the Q&A box
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        nextSlide();
+      } else if (e.key === 'ArrowLeft') {
+        prevSlide();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [currentSlide]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [qaHistory]);
+
+  const nextSlide = () => {
+    if (currentSlide < slides.length - 1) setCurrentSlide(currentSlide + 1);
+  };
+
+  const prevSlide = () => {
+    if (currentSlide > 0) setCurrentSlide(currentSlide - 1);
+  };
+
+  const handleAskQuestion = async (e) => {
+    e.preventDefault();
+    if (!qaInput.trim() || isTyping) return;
+
+    const userMsg = { role: 'user', text: qaInput };
+    setQaHistory(prev => [...prev, userMsg]);
+    setQaInput('');
+    setIsTyping(true);
+
+    try {
+      const answer = await callGeminiAPI(userMsg.text, qaHistory);
+      setQaHistory(prev => [...prev, { role: 'model', text: answer }]);
+    } catch (error) {
+      setQaHistory(prev => [...prev, { role: 'model', text: "⚠️ Sorry, I encountered an error connecting to the knowledge base. Please try again." }]);
+    } finally {
+      setIsTyping(false);
+    }
+  };
+
+  const slides = [
+    {
+      id: 1,
+      title: "The Contextual Implementation Gap",
+      visual: (
+        <div className="flex flex-col md:flex-row h-full w-full items-center justify-center gap-8 p-6">
+          <div className="flex-1 bg-slate-50 p-8 rounded-xl border border-slate-200 shadow-sm flex flex-col items-center text-center">
+            <BrainCircuit className="w-24 h-24 text-[#003781] mb-4" />
+            <h3 className="text-xl font-bold text-slate-800 mb-2">The AI Illusion</h3>
+            <p className="text-slate-600">Complex models, endless generic tools, and disconnected academic feasibility.</p>
+          </div>
+          <div className="hidden md:flex flex-col items-center">
+            <div className="w-px h-16 bg-red-300"></div>
+            <span className="bg-red-50 text-red-700 font-bold text-xs px-4 py-2 rounded-full my-2 border border-red-200 uppercase tracking-widest shadow-sm text-center leading-tight">The<br/>Gap</span>
+            <div className="w-px h-16 bg-red-300"></div>
+          </div>
+          <div className="flex-1 bg-[#f0f7fb] p-8 rounded-xl border border-[#b3d7e8] shadow-sm flex flex-col items-center text-center">
+            <UserX className="w-24 h-24 text-[#007AB3] mb-4" />
+            <h3 className="text-xl font-bold text-slate-800 mb-2">Enterprise Reality</h3>
+            <p className="text-slate-600">Overwhelmed PMs, data silos, strict privacy rules, and trust barriers.</p>
+          </div>
+        </div>
+      ),
+      script: "Raise your hand if you've heard the phrase 'AI will change how we work' in the last week. Now, keep it raised if you know exactly *how* to use it for your project deliveries today.\n\nThe motivation for this thesis goes back to when I first joined Allianz Technology as a working student. I observed a wide variety of projects and an even wider landscape of AI tools and technologies available to our project managers. Being part of the AI guide in the CDC team, and working closely with project managers to identify their pain points and workflows, I learned something crucial.\n\nEven with the availability of so many tools, there was always a gap. Project managers were simply not aware of how they could effectively integrate AI into their project management workflows using the data and technology already available to them.\n\nIn my research, I defined this as the Contextual Implementation Gap. The academic literature describes many AI use cases, but the heterogeneous terminology makes it impossible to compare them. More importantly, decision-makers lack a structured method to select which AI applications actually fit an enterprise's specific delivery constraints—like our data silos, privacy rules, and trust barriers here at Allianz.\n\nThe goal of this thesis was to bridge that gap: to form a single, go-to matrix of proven AI use cases, and understand their perceived value specifically in the Allianz environment."
+    },
+    {
+      id: 2,
+      title: "The Methodology: How We Got Here",
+      visual: (
+        <div className="flex flex-col h-full w-full items-center justify-center p-6 space-y-4">
+          <div className="w-full max-w-lg bg-[#e6f2f7] p-6 rounded-t-2xl border-x border-t border-[#b3d7e8] flex flex-col items-center text-center shadow-sm">
+            <Database className="w-10 h-10 text-[#003781] mb-2" />
+            <h2 className="text-2xl font-bold text-[#003781]">62 Papers / 114 Instances</h2>
+            <p className="text-sm text-[#007AB3] font-semibold">Systematic Literature Review</p>
+          </div>
+          <ArrowDown className="w-8 h-8 text-slate-400" />
+          <div className="w-full max-w-md bg-white p-6 border border-slate-200 flex flex-col items-center text-center shadow-sm">
+            <Filter className="w-10 h-10 text-slate-600 mb-2" />
+            <h2 className="text-2xl font-bold text-slate-800">20 Standardized Use Cases</h2>
+            <p className="text-sm text-slate-500 font-semibold">Code-Based Normalization</p>
+          </div>
+          <ArrowDown className="w-8 h-8 text-slate-400" />
+          <div className="w-full max-w-sm bg-[#003781] p-6 rounded-b-2xl border-x border-b border-[#00285e] flex flex-col items-center text-center shadow-lg">
+            <Target className="w-10 h-10 text-white mb-2" />
+            <h2 className="text-2xl font-bold text-white">Top 5 Priorities</h2>
+            <p className="text-sm text-[#b3d7e8] font-semibold">Allianz Practitioner Survey</p>
+          </div>
+        </div>
+      ),
+      script: "To study this and bridge that gap, I followed a systematic approach. First, I performed a Systematic Literature Review to extract proven use cases of AI from 62 academic papers. I analyzed how each use case impacts project management, which phases are benefited, what challenges are attached, and how they can be mitigated.\n\nThe review initially resulted in 114 use case instances. However, many were claiming the same use with different wordings. Hence, a systematic, code-based standardization was done on the raw dataset in order to have an exclusive but collectively exhaustive list.\n\nAfter identifying 20 standardized use cases, the next step was to understand their perceived value and implementation priority—by asking professionals to select their top 5—right here in our project management area. The survey was conducted across Allianz Technology projects. The initial analysis in my thesis was based on 29 responses, and as the survey is still active, we have received a total of 45 responses so far."
+    },
+    {
+      id: 3,
+      title: "SLR Insights vs. The Allianz Reality",
+      visual: (
+        <div className="flex flex-col h-full w-full justify-center p-6 gap-6">
+          <div className="bg-slate-50 p-6 rounded-xl border border-slate-200 shadow-sm relative overflow-hidden">
+             <div className="absolute top-0 right-0 bg-slate-200 text-slate-600 text-xs font-bold px-3 py-1 rounded-bl-lg uppercase">Academic Literature</div>
+            <div className="flex items-center gap-4 mb-3">
+              <div className="p-3 bg-white rounded-lg border border-slate-200"><BarChart3 className="w-8 h-8 text-slate-500" /></div>
+              <div>
+                <h3 className="text-xl font-bold text-slate-700">Focus: Planning & Monitoring</h3>
+                <p className="text-slate-500 font-medium">Complex Effort Estimation & Algorithmic Cost Forecasting</p>
+              </div>
+            </div>
+            <p className="text-slate-600 ml-16 mt-2 border-l-2 border-slate-300 pl-4">The global research is heavily concentrated on building complex predictive machine learning models that require pristine historical datasets.</p>
+          </div>
+          
+          <div className="flex justify-center -my-2 z-10"><ArrowDown className="w-8 h-8 text-[#007AB3] bg-white rounded-full" /></div>
+          
+          <div className="bg-[#f0f7fb] p-6 rounded-xl border-2 border-[#007AB3] shadow-md relative overflow-hidden">
+            <div className="absolute top-0 right-0 bg-[#007AB3] text-white text-xs font-bold px-3 py-1 rounded-bl-lg uppercase">Allianz Priorities</div>
+            <div className="flex items-center gap-4 mb-3">
+              <div className="p-3 bg-white rounded-lg shadow-sm border border-[#b3d7e8]"><CheckCircle2 className="w-8 h-8 text-[#003781]" /></div>
+              <div>
+                <h3 className="text-xl font-bold text-[#003781]">Focus: Execution & Daily Assistance</h3>
+                <p className="text-[#007AB3] font-bold">Immediate Administrative Relief</p>
+              </div>
+            </div>
+            <p className="text-slate-700 ml-16 mt-2 border-l-2 border-[#007AB3] pl-4">Our PMs actively rejected complex math in favor of generative tools that reduce their daily coordination and reporting overhead.</p>
+          </div>
+        </div>
+      ),
+      script: "Before looking at what we chose to build, let's look at what the global research focuses on. My Systematic Literature Review revealed that academia heavily targets the Planning and Monitoring & Controlling phases of project management. The literature is dominated by complex Machine Learning models built for effort estimation and algorithmic cost forecasting.\n\nBut the results of our internal survey were surprising, and they perfectly highlight that Contextual Implementation Gap. While the literature focused heavily on complex estimation, practitioners at Allianz prioritized Execution and day-to-day task-assisting use cases.\n\nIn the context of Allianz Technology, according to our survey findings, our PMs want tools that reduce immediate coordination and reporting overhead. To show you what this actually means, let's look at how our Top 5 prioritized use cases can transform what a hectic day looks like for project managers—specifically applying this to the FIFRO project I worked with for my thesis."
+    },
+    {
+      id: 4,
+      title: "9:00 AM: The Daily Standup (UC14)",
+      visual: (
+        <div className="flex flex-col h-full w-full justify-center p-8">
+          <div className="mb-4 flex justify-between items-end">
+            <div>
+              <span className="bg-[#e6f2f7] text-[#003781] font-bold px-3 py-1 rounded-full text-sm border border-[#b3d7e8]">65.5% Top-5 Selection</span>
+              <h3 className="text-2xl font-bold text-slate-800 mt-3">Drafting Meeting Minutes & Summaries</h3>
+            </div>
+          </div>
+          
+          <div className="flex items-center justify-between bg-white p-6 rounded-t-xl border border-slate-200 border-b-0 relative">
+            <div className="flex flex-col items-center text-center w-1/3">
+              <Video className="w-10 h-10 text-indigo-600 mb-2" />
+              <span className="font-bold text-slate-700">Teams / Webex</span>
+            </div>
+            <ArrowRight className="w-6 h-6 text-slate-300" />
+            <div className="flex flex-col items-center text-center w-1/3">
+              <Bot className="w-10 h-10 text-[#007AB3] mb-2" />
+              <span className="font-bold text-[#003781]">Copilot / Azure OpenAI</span>
+            </div>
+            <ArrowRight className="w-6 h-6 text-slate-300" />
+            <div className="flex flex-col items-center text-center w-1/3">
+              <FileText className="w-10 h-10 text-sky-600 mb-2" />
+              <span className="font-bold text-slate-700">Confluence</span>
+            </div>
+          </div>
+          
+          <div className="bg-slate-50 border border-slate-200 rounded-b-xl p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm shadow-sm">
+            <div className="flex gap-3 items-start"><Database className="w-5 h-5 text-[#007AB3] shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Data Required</span>Audio Transcripts</div></div>
+            <div className="flex gap-3 items-start"><Cable className="w-5 h-5 text-[#007AB3] shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Tools</span>Copilot / Azure OpenAI API</div></div>
+            <div className="flex gap-3 items-start"><FileWarning className="w-5 h-5 text-amber-500 shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Challenge</span>Privacy & Loss of Context</div></div>
+            <div className="flex gap-3 items-start"><ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Mitigation</span>Secure Tenant + Human-in-loop review</div></div>
+          </div>
+        </div>
+      ),
+      script: "Let's start the day at 9:00 AM with the #1 requested feature from our survey, selected in the top 5 by 65.5% of respondents: Drafting Meeting Minutes and Standup Summaries.\n\nIn the context of Allianz Technology, according to our survey findings, PMs are tired of frantically typing notes while trying to actively listen. We can solve this today.\n\n• The Flow & Tools: We use the transcription feature in Microsoft Teams or Webex to capture the audio. We feed that transcript data directly into Copilot for M365 or our secure Azure OpenAI instance to extract blockers and action items, dropping a clean summary into Confluence.\n• The Challenge & Mitigation: The literature warns that privacy and loss of context are the biggest barriers here. To mitigate this at Allianz, we deploy exclusively within our secure Azure tenant to ensure data residency, and we implement a strict human-in-the-loop model where the Scrum Master quickly reviews the AI output before hitting publish."
+    },
+    {
+      id: 5,
+      title: "11:30 AM: Routine Workflows (UC07)",
+      visual: (
+        <div className="flex flex-col h-full w-full justify-center p-8">
+          <div className="mb-4 flex justify-between items-end">
+            <div>
+              <span className="bg-[#e6f2f7] text-[#003781] font-bold px-3 py-1 rounded-full text-sm border border-[#b3d7e8]">48.3% Top-5 Selection</span>
+              <h3 className="text-2xl font-bold text-slate-800 mt-3">Automating Routine Workflows</h3>
+            </div>
+          </div>
+          
+          <div className="flex items-center justify-between bg-white p-6 rounded-t-xl border border-slate-200 border-b-0 relative">
+            <div className="flex flex-col items-center text-center w-1/3">
+              <Trello className="w-10 h-10 text-blue-500 mb-2" />
+              <span className="font-bold text-slate-700">Jira</span>
+            </div>
+            <ArrowRight className="w-6 h-6 text-slate-300" />
+            <div className="flex flex-col items-center text-center w-1/3">
+              <Zap className="w-10 h-10 text-[#007AB3] mb-2" />
+              <span className="font-bold text-[#003781]">Power Automate + AI</span>
+            </div>
+            <ArrowRight className="w-6 h-6 text-slate-300" />
+            <div className="flex flex-col items-center text-center w-1/3">
+              <MessageSquare className="w-10 h-10 text-indigo-500 mb-2" />
+              <span className="font-bold text-slate-700">Teams / Jira Subtasks</span>
+            </div>
+          </div>
+          
+          <div className="bg-slate-50 border border-slate-200 rounded-b-xl p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm shadow-sm">
+            <div className="flex gap-3 items-start"><Database className="w-5 h-5 text-[#007AB3] shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Data Required</span>Jira Status Triggers & Logs</div></div>
+            <div className="flex gap-3 items-start"><Cable className="w-5 h-5 text-[#007AB3] shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Tools</span>Power Automate + Azure OpenAI</div></div>
+            <div className="flex gap-3 items-start"><FileWarning className="w-5 h-5 text-amber-500 shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Challenge</span>Integration Complexity & Rigid Rules</div></div>
+            <div className="flex gap-3 items-start"><ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Mitigation</span>API Wrappers + Automated Approval Gates</div></div>
+          </div>
+        </div>
+      ),
+      script: "By 11:30 AM, you are usually chasing updates. Next is Automating Routine Workflows, which tied for third place in our survey.\n\nIn the context of Allianz Technology, according to survey findings, our project managers' workload is cluttered with manual hand-offs.\n\n• The Flow & Tools: Using tools we already have, we connect Jira directly to Power Automate. When a developer moves a story to 'Done', Power Automate uses Azure OpenAI to handle the workflow logic—instantly pinging the QA team in Teams or generating standard documentation sub-tasks.\n• The Challenge & Mitigation: The main challenges reported in my thesis for this use case are integration complexity and inflexible rules. We mitigate this by using open APIs to create lightweight wrappers between Jira and Teams, and we ensure that high-impact workflow decisions always have an automated human approval gate before triggering."
+    },
+    {
+      id: 6,
+      title: "2:00 PM: The Reinventing Crisis (UC02)",
+      visual: (
+        <div className="flex flex-col h-full w-full justify-center p-8">
+          <div className="mb-4 flex justify-between items-end">
+            <div>
+              <span className="bg-[#e6f2f7] text-[#003781] font-bold px-3 py-1 rounded-full text-sm border border-[#b3d7e8]">51.7% Top-5 Selection</span>
+              <h3 className="text-2xl font-bold text-slate-800 mt-3">AI PM Assistant & Knowledge Retrieval</h3>
+            </div>
+          </div>
+          
+          <div className="flex items-center justify-between bg-white p-6 rounded-t-xl border border-slate-200 border-b-0 relative">
+            <div className="flex flex-col items-center text-center w-1/3">
+              <Database className="w-10 h-10 text-slate-500 mb-2" />
+              <span className="font-bold text-slate-700">SharePoint / Wiki</span>
+            </div>
+            <ArrowRight className="w-6 h-6 text-slate-300" />
+            <div className="flex flex-col items-center text-center w-1/3 relative">
+              <div className="absolute -top-4 -right-2 bg-yellow-400 text-yellow-900 text-[10px] font-bold px-2 py-0.5 rounded shadow-sm">RAG</div>
+              <Search className="w-10 h-10 text-[#007AB3] mb-2" />
+              <span className="font-bold text-[#003781]">Azure OpenAI + Vector DB</span>
+            </div>
+            <ArrowRight className="w-6 h-6 text-slate-300" />
+            <div className="flex flex-col items-center text-center w-1/3">
+              <MessageSquare className="w-10 h-10 text-emerald-600 mb-2" />
+              <span className="font-bold text-slate-700">Chat Interface</span>
+            </div>
+          </div>
+          
+          <div className="bg-slate-50 border border-slate-200 rounded-b-xl p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm shadow-sm">
+            <div className="flex gap-3 items-start"><Database className="w-5 h-5 text-[#007AB3] shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Data Required</span>Historical Docs / Lessons Learned</div></div>
+            <div className="flex gap-3 items-start"><Cable className="w-5 h-5 text-[#007AB3] shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Tools</span>Vector DB / RAG Architecture</div></div>
+            <div className="flex gap-3 items-start"><FileWarning className="w-5 h-5 text-amber-500 shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Challenge</span>AI Hallucinations & Data Privacy</div></div>
+            <div className="flex gap-3 items-start"><ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Mitigation</span>Forced Citations + Role-Based Access</div></div>
+          </div>
+        </div>
+      ),
+      script: "At 2:00 PM, a critical issue pops up. You know another team solved this exact problem in a different project two years ago, but searching through Confluence is a nightmare. This brings us to the AI PM Assistant and Knowledge Retrieval, requested by 51.7% of our respondents.\n\nIn the context of Allianz Technology, according to survey findings, unlocking dormant knowledge is highly valued.\n\n• The Flow & Tools: We build an assistant using a RAG architecture—Retrieval-Augmented Generation—connected to our Azure OpenAI tenant. You ask the assistant: 'How did we resolve the database migration issue in the FIFRO project?' It securely reads our historical project documentation and lessons-learned data.\n• The Challenge & Mitigation: The literature highlights AI hallucinations and data privacy as massive risks for this use case. We mitigate hallucinations by using RAG to ground the AI strictly in our uploaded documents, forcing it to provide exact citations. We manage privacy by maintaining strict role-based access controls on the vector databases."
+    },
+    {
+      id: 7,
+      title: "3:00 PM: The \"Gut Check\" (UC04)",
+      visual: (
+        <div className="flex flex-col h-full w-full justify-center p-8">
+          <div className="mb-4 flex justify-between items-end">
+            <div>
+              <span className="bg-[#e6f2f7] text-[#003781] font-bold px-3 py-1 rounded-full text-sm border border-[#b3d7e8]">41.4% Top-5 Selection</span>
+              <h3 className="text-2xl font-bold text-slate-800 mt-3">Forecasting Timeline Delays</h3>
+            </div>
+          </div>
+          
+          <div className="flex items-center justify-between bg-white p-6 rounded-t-xl border border-slate-200 border-b-0 relative">
+            <div className="flex flex-col items-center text-center w-1/3">
+              <Trello className="w-10 h-10 text-blue-500 mb-2" />
+              <span className="font-bold text-slate-700">Jira Actuals</span>
+            </div>
+            <ArrowRight className="w-6 h-6 text-slate-300" />
+            <div className="flex flex-col items-center text-center w-1/3">
+              <BrainCircuit className="w-10 h-10 text-[#007AB3] mb-2" />
+              <span className="font-bold text-[#003781]">Azure ML Studio</span>
+            </div>
+            <ArrowRight className="w-6 h-6 text-slate-300" />
+            <div className="flex flex-col items-center text-center w-1/3">
+              <AlertTriangle className="w-10 h-10 text-amber-500 mb-2" />
+              <span className="font-bold text-slate-700">Power BI Radar</span>
+            </div>
+          </div>
+          
+          <div className="bg-slate-50 border border-slate-200 rounded-b-xl p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm shadow-sm">
+            <div className="flex gap-3 items-start"><Database className="w-5 h-5 text-[#007AB3] shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Data Required</span>Jira Planned vs Actuals, Velocity</div></div>
+            <div className="flex gap-3 items-start"><Cable className="w-5 h-5 text-[#007AB3] shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Tools</span>Azure ML / Scikit-learn / Power BI</div></div>
+            <div className="flex gap-3 items-start"><FileWarning className="w-5 h-5 text-amber-500 shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Challenge</span>Data Incompleteness & "Black Box" Trust</div></div>
+            <div className="flex gap-3 items-start"><ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Mitigation</span>Strict Jira Hygiene + XAI (SHAP values)</div></div>
+          </div>
+        </div>
+      ),
+      script: "Later in the day, you need to know if the sprint will actually hit its deadline. This is Forecasting Project Timeline Delays.\n\nIn the context of Allianz Technology, according to survey findings, moving from gut-feeling to data-driven forecasting is a major priority.\n\n• The Flow & Tools: We export our historical Jira sprint data—planned versus actuals, team velocity, and cycle times—and feed it into Azure ML Studio. A supervised machine learning model analyzes these patterns and pushes an early warning dashboard directly to Power BI.\n• The Challenge & Mitigation: Predictive models are fragile. The primary challenges are data incompleteness and the 'black box' lack of trust. To mitigate this, we must enforce rigorous Jira data hygiene—if the data is garbage, the prediction is garbage. To build trust, we utilize Explainable AI (XAI) techniques, like SHAP values, inside Power BI so the PM can see *why* the AI is flagging a delay."
+    },
+    {
+      id: 8,
+      title: "4:00 PM: Stakeholder Reporting (UC12)",
+      visual: (
+        <div className="flex flex-col h-full w-full justify-center p-8">
+          <div className="mb-4 flex justify-between items-end">
+            <div>
+              <span className="bg-[#e6f2f7] text-[#003781] font-bold px-3 py-1 rounded-full text-sm border border-[#b3d7e8]">48.3% Top-5 Selection (Highest Mean Value)</span>
+              <h3 className="text-2xl font-bold text-slate-800 mt-3">Automated Status Reports</h3>
+            </div>
+          </div>
+          
+          <div className="flex items-center justify-between bg-white p-6 rounded-t-xl border border-slate-200 border-b-0 relative">
+            <div className="flex flex-col items-center text-center w-1/3">
+              <Trello className="w-10 h-10 text-blue-500 mb-2" />
+              <span className="font-bold text-slate-700">Live Jira Data</span>
+            </div>
+            <ArrowRight className="w-6 h-6 text-slate-300" />
+            <div className="flex flex-col items-center text-center w-1/3">
+              <LayoutDashboard className="w-10 h-10 text-[#007AB3] mb-2" />
+              <span className="font-bold text-[#003781]">GenAI Lab Agent / MCP</span>
+            </div>
+            <ArrowRight className="w-6 h-6 text-slate-300" />
+            <div className="flex flex-col items-center text-center w-1/3">
+              <FileText className="w-10 h-10 text-slate-700 mb-2" />
+              <span className="font-bold text-slate-700">Draft Document</span>
+            </div>
+          </div>
+          
+          <div className="bg-slate-50 border border-slate-200 rounded-b-xl p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm shadow-sm">
+            <div className="flex gap-3 items-start"><Database className="w-5 h-5 text-[#007AB3] shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Data Required</span>Sprint Metrics, Issue Logs</div></div>
+            <div className="flex gap-3 items-start"><Cable className="w-5 h-5 text-[#007AB3] shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Tools</span>GenAI Lab Agent / Model Context Protocol</div></div>
+            <div className="flex gap-3 items-start"><FileWarning className="w-5 h-5 text-amber-500 shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Challenge</span>Stakeholder Trust in Automated Metrics</div></div>
+            <div className="flex gap-3 items-start"><ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5"/><div><span className="font-bold block text-slate-800 mb-1">Mitigation</span>Drill-down Source Links + Mandatory PM Review</div></div>
+          </div>
+        </div>
+      ),
+      script: "Finally, the dreaded Friday afternoon task: Compiling Automated Weekly Status & Progress Reports.\n\nIn the context of Allianz Technology, according to survey findings, this is our highest-rated use case by mean value.\n\n• The Flow & Tools: Instead of copying and pasting for hours, we use a GenAI Lab agent connected to a Jira MCP (Model Context Protocol). By utilizing chain-of-thought prompting, the agent pulls live sprint data, velocity metrics, and issue logs to generate a comprehensive draft narrative in minutes.\n• The Challenge & Mitigation: The biggest challenge here is stakeholder trust in automated metrics. We mitigate this by building transparency into the output—providing drill-down links to the source Jira data, and mandating that the Project Manager reviews and edits the narrative before hitting send."
+    },
+    {
+      id: 9,
+      title: "The Implementation Roadmap",
+      visual: (
+        <div className="flex flex-col h-full w-full justify-center p-6 space-y-6">
+          <div className="flex items-center">
+            <div className="w-32 text-right pr-6 py-4 border-r-4 border-emerald-500 font-bold text-slate-700">Months 1-3</div>
+            <div className="pl-6 flex-1">
+              <div className="bg-emerald-50 rounded-xl p-5 border border-emerald-200 shadow-sm relative overflow-hidden">
+                <div className="absolute top-0 right-0 bg-emerald-500 text-white text-xs font-bold px-3 py-1 rounded-bl-lg">WAVE 1: QUICK WINS</div>
+                <h4 className="text-lg font-bold text-emerald-900 mb-1">Low Historical Data Dependency</h4>
+                <p className="text-sm text-emerald-700 mb-3 font-medium">Builds trust and establishes organizational data habits.</p>
+                <ul className="space-y-2 text-sm text-slate-700">
+                  <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600" /> Automated Meeting Minutes (UC14)</li>
+                  <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600" /> Automated Status Reports (UC12)</li>
+                  <li className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4 text-emerald-600" /> Routine Workflows (UC07)</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+          
+          <div className="flex items-center">
+            <div className="w-32 text-right pr-6 py-4 border-r-4 border-[#007AB3] font-bold text-slate-700">Months 4-9</div>
+            <div className="pl-6 flex-1">
+              <div className="bg-[#f0f7fb] rounded-xl p-5 border border-[#b3d7e8] shadow-sm relative overflow-hidden">
+                <div className="absolute top-0 right-0 bg-[#007AB3] text-white text-xs font-bold px-3 py-1 rounded-bl-lg">WAVE 2: DATA INTENSIVE</div>
+                <h4 className="text-lg font-bold text-[#003781] mb-1">High Historical Data Dependency</h4>
+                <p className="text-sm text-[#007AB3] mb-3 font-medium">Requires Wave 1 data governance to succeed. Do not rush.</p>
+                <ul className="space-y-2 text-sm text-slate-700">
+                  <li className="flex items-center gap-2"><PieChart className="w-4 h-4 text-[#007AB3]" /> AI PM Assistant & Knowledge (UC02)</li>
+                  <li className="flex items-center gap-2"><PieChart className="w-4 h-4 text-[#007AB3]" /> Timeline Forecasting (UC04)</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      ),
+      script: "So, how do we actually build this without overwhelming the organization? Based on the dependency analysis in my research, I’ve designed a two-wave implementation roadmap.\n\nWe don't do everything at once. Wave 1 covers the first three months, focusing on our quick wins: automated meeting minutes, status reports, and routine workflows. Why these first? Because my SLR data proves they have very low historical data dependencies. We can use existing tools to deliver immediate, visible value. This wave reduces coordination overhead and builds the stakeholder trust we need.\n\nWave 2, spanning months 4 to 9, introduces the heavy hitters: the AI PM Assistant and Timeline Forecasting. Why wait? Because these predictive tools require clean historical data aggregation and complex RAG infrastructure. They absolutely depend on the data governance and trust that we establish during Wave 1. By sequencing it this way, we systematically de-risk the rollout."
+    },
+    {
+      id: 10,
+      title: "Research Boundaries",
+      visual: (
+        <div className="flex h-full w-full items-center justify-center p-8">
+          <div className="flex flex-col items-center text-center max-w-xl bg-white p-10 rounded-2xl border border-slate-200 shadow-md">
+            <Scale className="w-20 h-20 text-[#007AB3] mb-6" />
+            <h3 className="text-2xl font-bold text-[#003781] mb-6">Limitations & Reality Check</h3>
+            
+            <div className="w-full space-y-4 text-left">
+              <div className="bg-slate-50 p-4 rounded border border-slate-100 flex gap-4 items-center">
+                <UserCheck className="w-6 h-6 text-slate-400 shrink-0"/>
+                <p className="text-slate-700 text-sm"><span className="font-bold">Single-Researcher Coding:</span> Data extraction and coding carry a slight natural subjectivity risk.</p>
+              </div>
+              <div className="bg-slate-50 p-4 rounded border border-slate-100 flex gap-4 items-center">
+                <Database className="w-6 h-6 text-slate-400 shrink-0"/>
+                <p className="text-slate-700 text-sm"><span className="font-bold">Snapshot in Time:</span> Survey relies on 45 practitioners; highly representative but may miss sub-department nuances.</p>
+              </div>
+            </div>
+            
+            <div className="mt-6 pt-6 border-t border-slate-200 w-full text-center">
+              <p className="font-bold text-[#003781] text-lg">The core validated signal remains unchanged: The demand for administrative relief is overwhelming.</p>
+            </div>
+          </div>
+        </div>
+      ),
+      script: "Now, to be fully transparent, this research does come with a few boundaries.\n\nFirst, from an academic standpoint, the systematic data extraction and coding were performed by me as a single researcher, which naturally carries a slight subjectivity risk. Second, our survey reflects a specific snapshot in time. The analysis relies on the 45 practitioners who have participated so far. While this is an excellent representative sample of delivery roles here, it might not capture the nuances of every single sub-department.\n\nHowever, these limitations do not change the core, validated signal: the demand for administrative relief and execution support is overwhelming."
+    },
+    {
+      id: 11,
+      title: "Key Enablers for Leadership",
+      visual: (
+        <div className="flex flex-col h-full w-full justify-center p-8 gap-6">
+          <div className="flex items-center gap-6 bg-white p-6 rounded-xl border-l-4 border-l-[#003781] shadow-sm">
+            <div className="bg-[#e6f2f7] p-4 rounded-full">
+              <Lock className="w-8 h-8 text-[#003781]" />
+            </div>
+            <div>
+              <h3 className="text-xl font-bold text-slate-800">1. Data Governance is a Prerequisite</h3>
+              <p className="text-slate-600">Wave 2 predictive models will fail if Jira data is messy. Enforce clean history in Wave 1.</p>
+            </div>
+          </div>
+          
+          <div className="flex items-center gap-6 bg-white p-6 rounded-xl border-l-4 border-l-[#007AB3] shadow-sm">
+            <div className="bg-[#f0f7fb] p-4 rounded-full">
+              <Cable className="w-8 h-8 text-[#007AB3]" />
+            </div>
+            <div>
+              <h3 className="text-xl font-bold text-slate-800">2. Integration over Isolation</h3>
+              <p className="text-slate-600">Don't buy silos. Use APIs to connect existing Jira/ADO to AI models.</p>
+            </div>
+          </div>
+          
+          <div className="flex items-center gap-6 bg-white p-6 rounded-xl border-l-4 border-l-emerald-600 shadow-sm">
+            <div className="bg-emerald-50 p-4 rounded-full">
+              <UserCheck className="w-8 h-8 text-emerald-600" />
+            </div>
+            <div>
+              <h3 className="text-xl font-bold text-slate-800">3. Human-in-the-Loop is Mandatory</h3>
+              <p className="text-slate-600">No 'black box' recommendations. AI augments PMs, it does not replace judgment.</p>
+            </div>
+          </div>
+          
+          <div className="mt-4 text-center">
+            <span className="inline-block bg-[#003781] text-white px-6 py-3 rounded-lg font-bold shadow-md">Call to Action: Seeking 2-3 Pilot Teams in FIFRO for Wave 1</span>
+          </div>
+        </div>
+      ),
+      script: "To close, I want to share the practical implications of this thesis for Allianz Technology leadership. Simply buying an AI tool won't bridge the contextual implementation gap. To make this roadmap succeed, there are three things we must get right:\n\n1. Data Governance is a Prerequisite, not an afterthought: Our Wave 2 predictive models will fail if our Jira data is messy. We must enforce strict data quality standards during Wave 1 so the models have a clean history to learn from.\n2. Integration over Isolation: We don't need to buy shiny new standalone SaaS tools. Our success relies on a unified integration layer—using APIs to connect Jira, Azure DevOps, and Confluence to our AI models.\n3. Human-in-the-loop is mandatory: We must refuse 'black box' recommendations. AI is here to augment our PMs, not replace their judgment. Every automated output must have a human reviewer before it goes live.\n\nI am looking for 2 to 3 pilot teams to test our Wave 1 initiatives in the FIFRO project next month. Let's start getting our Friday afternoons back. Thank you."
+    }
+  ];
+
+  return (
+    <div className="flex flex-col lg:flex-row w-full h-screen bg-slate-100 overflow-hidden font-sans">
+      
+      {/* Presentation Viewer Area (70% or 100% depending on state) */}
+      <div className={`flex flex-col p-4 lg:p-8 transition-all duration-300 ease-in-out ${isPanelOpen ? 'w-full lg:w-[70%]' : 'w-full lg:w-full'}`}>
+        
+        {/* The Slide Container */}
+        <div className="flex-1 bg-white rounded-2xl shadow-xl border border-slate-200 flex flex-col overflow-hidden relative">
+          {/* Header */}
+          <div className="bg-[#003781] text-white px-8 py-4 flex justify-between items-center">
+            <div>
+              <h1 className="text-[10px] font-bold uppercase tracking-widest text-[#b3d7e8]">Allianz Technology Thesis Defense</h1>
+              <h2 className="text-xl font-semibold">{slides[currentSlide].title}</h2>
+            </div>
+            <div className="flex items-center gap-4">
+              <div className="text-[#b3d7e8] font-medium text-sm flex items-center gap-2">
+                Slide {currentSlide + 1} of {slides.length}
+              </div>
+            </div>
+          </div>
+          
+          {/* Main Visual Content */}
+          <div className="flex-1 overflow-y-auto bg-slate-50/30">
+             {slides[currentSlide].visual}
+          </div>
+          
+          {/* Progress Bar */}
+          <div className="h-1.5 w-full bg-slate-200">
+            <div 
+              className="h-full bg-[#007AB3] transition-all duration-300 ease-in-out"
+              style={{ width: `${((currentSlide + 1) / slides.length) * 100}%` }}
+            ></div>
+          </div>
+        </div>
+        
+        {/* Navigation Controls */}
+        <div className="mt-4 flex justify-between items-center px-2">
+          <button 
+            onClick={prevSlide}
+            disabled={currentSlide === 0}
+            className={`px-6 py-2 rounded-lg font-medium flex items-center gap-2 ${currentSlide === 0 ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-white text-slate-700 hover:bg-slate-50 border border-slate-300 shadow-sm transition'}`}
+          >
+            ← Previous
+          </button>
+          
+          {/* FOOLPROOF TOGGLE BUTTON IN THE BOTTOM NAV */}
+          <button 
+            onClick={() => setIsPanelOpen(!isPanelOpen)}
+            className="px-6 py-2 rounded-lg font-bold flex items-center gap-2 border-2 border-[#003781] text-[#003781] hover:bg-[#003781] hover:text-white transition-all shadow-sm"
+          >
+            {isPanelOpen ? (
+              <><ChevronRight className="w-5 h-5" /> Hide Notes</>
+            ) : (
+              <><Menu className="w-5 h-5" /> Show Notes</>
+            )}
+          </button>
+
+          <button 
+            onClick={nextSlide}
+            disabled={currentSlide === slides.length - 1}
+            className={`px-6 py-2 rounded-lg font-medium flex items-center gap-2 ${currentSlide === slides.length - 1 ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-[#003781] text-white hover:bg-[#00285e] shadow-sm transition'}`}
+          >
+            Next →
+          </button>
+        </div>
+      </div>
+      
+      {/* Sidebar Area - Script & Q&A Assistant */}
+      {isPanelOpen && (
+        <div className="w-full lg:w-[30%] bg-white flex flex-col h-[50vh] lg:h-full border-t lg:border-t-0 lg:border-l border-slate-200 shadow-2xl z-10 transition-all duration-300 ease-in-out relative">
+          
+          {/* Close Panel Button */}
+          <button 
+            onClick={() => setIsPanelOpen(false)}
+            className="absolute top-2 right-2 z-50 p-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors border border-slate-200"
+            title="Close Panel"
+          >
+            <X className="w-4 h-4" />
+          </button>
+
+          {/* Tabs */}
+          <div className="flex border-b border-slate-200 bg-slate-50 shrink-0 pr-12">
+            <button 
+              onClick={() => setSidebarTab('script')}
+              className={`flex-1 py-4 flex justify-center items-center gap-2 font-bold text-sm transition-colors ${sidebarTab === 'script' ? 'text-[#003781] border-b-2 border-[#003781] bg-white' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              <Mic className="w-4 h-4" />
+              Teleprompter
+            </button>
+            <button 
+              onClick={() => setSidebarTab('qa')}
+              className={`flex-1 py-4 flex justify-center items-center gap-2 font-bold text-sm transition-colors ${sidebarTab === 'qa' ? 'text-[#007AB3] border-b-2 border-[#007AB3] bg-white' : 'text-slate-500 hover:text-slate-700'}`}
+            >
+              <BrainCircuit className="w-4 h-4" />
+              AI Q&A Assistant
+            </button>
+          </div>
+
+          {/* Tab Content: Teleprompter Script */}
+          {sidebarTab === 'script' && (
+            <div className="flex-1 overflow-y-auto p-6 bg-slate-800 text-slate-100">
+              <h3 className="text-xs uppercase tracking-widest text-slate-400 mb-4 border-b border-slate-700 pb-2">Slide {currentSlide + 1} Script</h3>
+              <p className="text-[17px] leading-relaxed whitespace-pre-line text-slate-200 font-light">
+                {slides[currentSlide].script}
+              </p>
+            </div>
+          )}
+
+          {/* Tab Content: Gemini AI Q&A Assistant */}
+          {sidebarTab === 'qa' && (
+            <div className="flex-1 flex flex-col bg-slate-50 overflow-hidden">
+              <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                {qaHistory.map((msg, idx) => (
+                  <div key={idx} className={`flex gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                    {msg.role === 'model' && (
+                      <div className="w-8 h-8 rounded-full bg-[#007AB3] flex items-center justify-center shrink-0 shadow-sm">
+                        <Bot className="w-5 h-5 text-white" />
+                      </div>
+                    )}
+                    <div className={`p-3 rounded-lg max-w-[85%] text-sm shadow-sm ${msg.role === 'user' ? 'bg-[#003781] text-white rounded-br-none' : 'bg-white text-slate-800 border border-slate-200 rounded-bl-none'}`}>
+                      {msg.text}
+                    </div>
+                  </div>
+                ))}
+                {isTyping && (
+                  <div className="flex gap-3 justify-start">
+                    <div className="w-8 h-8 rounded-full bg-[#007AB3] flex items-center justify-center shrink-0">
+                      <Loader2 className="w-5 h-5 text-white animate-spin" />
+                    </div>
+                    <div className="p-3 rounded-lg bg-white border border-slate-200 text-slate-500 text-sm">
+                      Searching thesis context...
+                    </div>
+                  </div>
+                )}
+                <div ref={chatEndRef} />
+              </div>
+              
+              {/* Input Area */}
+              <div className="p-4 bg-white border-t border-slate-200 shrink-0">
+                <form onSubmit={handleAskQuestion} className="flex gap-2">
+                  <input 
+                    type="text" 
+                    value={qaInput}
+                    onChange={(e) => setQaInput(e.target.value)}
+                    placeholder="e.g., Why not start with Wave 2?"
+                    className="flex-1 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#007AB3]"
+                    disabled={isTyping}
+                  />
+                  <button 
+                    type="submit" 
+                    disabled={isTyping || !qaInput.trim()}
+                    className="bg-[#003781] text-white p-2 rounded-lg hover:bg-[#00285e] disabled:opacity-50 transition"
+                  >
+                    <Send className="w-5 h-5" />
+                  </button>
+                </form>
+                <p className="text-[10px] text-center text-slate-400 mt-2">Powered by Gemini 2.5 Flash</p>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
